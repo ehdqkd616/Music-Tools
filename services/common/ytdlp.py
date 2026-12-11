@@ -2,9 +2,11 @@
 
 from .config import get_settings
 
-# ios first: usually doesn't require a PO token. web_safari/android/tv as fallback
-# if a client gets blocked (§5.1.3).
-CLIENT_FALLBACK_CHAIN = ["ios", "web_safari", "android", "tv"]
+# None = let yt-dlp pick its own clients. It tracks which ones YouTube currently
+# serves without a PO token, so it goes first: pinning ios/web_safari/android/tv
+# broke every lookup once YouTube stopped serving formats to all four (Dec 2026).
+# The pinned clients stay as fallbacks in case the default gets blocked (§5.1.3).
+CLIENT_FALLBACK_CHAIN: list[str | None] = [None, "ios", "web_safari", "android", "tv"]
 
 ROTATING_UA = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) "
@@ -13,18 +15,20 @@ ROTATING_UA = (
 
 
 def base_opts(player_client: str | None = None) -> dict:
+    """`player_client=None` leaves client selection to yt-dlp."""
     settings = get_settings()
     opts: dict = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
-        "extractor_args": {
-            "youtube": {"player_client": [player_client] if player_client else CLIENT_FALLBACK_CHAIN}
-        },
-        "http_headers": {"User-Agent": ROTATING_UA},
         "retries": 3,
         "socket_timeout": 30,
     }
+    if player_client:
+        # The iPhone UA only matches the pinned fallback clients; yt-dlp sets
+        # suitable headers for its own client choice.
+        opts["extractor_args"] = {"youtube": {"player_client": [player_client]}}
+        opts["http_headers"] = {"User-Agent": ROTATING_UA}
     if settings.proxy_url:
         opts["proxy"] = settings.proxy_url
     if settings.cookie_path:
