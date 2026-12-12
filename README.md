@@ -54,7 +54,7 @@ docker compose up --build
 ## 모노레포 구조
 
 ```
-apps/web/                Next.js 15 프론트엔드
+apps/web/                Next.js 16 프론트엔드
 services/api/             FastAPI (라우터 · 스키마 · alembic 마이그레이션)
 services/workers/         Celery 워커 (download / separation / dsp)
 services/common/          api·workers가 공유하는 DB 모델, 캐시, 스토리지, yt-dlp 설정 등
