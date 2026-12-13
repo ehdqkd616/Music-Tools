@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import JobProgress from "@/components/JobProgress";
 import UrlInput from "@/components/UrlInput";
 import { api, ApiError } from "@/lib/api-client";
@@ -20,6 +20,7 @@ export default function SourceInput({ onReady, disabled, hint }: Props) {
   const [downloadJobId, setDownloadJobId] = useState<string | null>(null);
   const [title, setTitle] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   // JobProgress 콜백 참조를 고정하기 위해 최신 값은 ref로 읽는다.
   const onReadyRef = useRef(onReady);
@@ -72,6 +73,54 @@ export default function SourceInput({ onReady, disabled, hint }: Props) {
     }
   }
 
+  const locked = disabled || busy !== null;
+  const lockedRef = useRef(locked);
+  lockedRef.current = locked;
+  const handleFileRef = useRef(handleFile);
+  handleFileRef.current = handleFile;
+  const accepting = !downloadJobId;
+
+  // 화면 어디에 파일을 놓아도 올린다 (놓친 파일을 브라우저가 열어 페이지를 벗어나지 않게)
+  useEffect(() => {
+    if (!accepting) return;
+    let depth = 0;
+    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+    const onEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth++;
+      setDragging(true);
+    };
+    const onLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setDragging(false);
+    };
+    const onOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = lockedRef.current ? "none" : "copy";
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setDragging(false);
+      const file = e.dataTransfer?.files?.[0];
+      if (file && !lockedRef.current) void handleFileRef.current(file);
+    };
+    window.addEventListener("dragenter", onEnter);
+    window.addEventListener("dragleave", onLeave);
+    window.addEventListener("dragover", onOver);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragenter", onEnter);
+      window.removeEventListener("dragleave", onLeave);
+      window.removeEventListener("dragover", onOver);
+      window.removeEventListener("drop", onDrop);
+      setDragging(false);
+    };
+  }, [accepting]);
+
   if (downloadJobId) {
     return (
       <div className="space-y-2">
@@ -81,32 +130,35 @@ export default function SourceInput({ onReady, disabled, hint }: Props) {
     );
   }
 
-  const locked = disabled || busy !== null;
-
   return (
     <div className="space-y-3">
       <UrlInput onSubmit={(url) => void handleYoutube(url)} loading={busy === "fetching"} />
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept={AUDIO_ACCEPT}
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file) void handleFile(file);
-          }}
-        />
-        <button
-          onClick={() => fileInputRef.current?.click()}
-          disabled={locked}
-          className="rounded-md border border-white/20 hover:border-white/40 px-4 py-2 text-sm disabled:opacity-40"
-        >
-          {busy === "uploading" ? "올리는 중…" : "또는 파일 올리기"}
-        </button>
-        {hint && <span className="text-xs text-white/50">{hint}</span>}
-      </div>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={AUDIO_ACCEPT}
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void handleFile(file);
+        }}
+      />
+      <button
+        type="button"
+        onClick={() => fileInputRef.current?.click()}
+        disabled={locked}
+        className={`w-full rounded-lg border border-dashed px-4 py-6 text-center text-sm transition-colors disabled:opacity-40 ${
+          dragging ? "border-accent bg-accent/10 text-white" : "border-white/20 text-white/60 hover:border-white/40"
+        }`}
+      >
+        {busy === "uploading"
+          ? "올리는 중…"
+          : dragging
+            ? "여기에 놓으면 올라가요"
+            : "또는 음원·녹음 파일을 여기로 드래그하거나 클릭해서 고르기"}
+      </button>
+      {hint && <p className="text-xs text-white/50">{hint}</p>}
       {error && <p className="text-sm text-red-400">{error}</p>}
     </div>
   );
