@@ -4,11 +4,11 @@ import tempfile
 import magic
 from fastapi import APIRouter, Depends, UploadFile
 
-from common.audio_formats import SUPPORTED_LABEL, detect_format
+from common.audio_formats import SUPPORTED_LABEL, detect_format, may_probe
 from common.cache import content_hash
 from common.config import get_settings
 from common.db.models import User
-from common.ffprobe import ProbeError, probe
+from common.ffprobe import ProbeError, probe_upload
 from common.media_registry import register_media
 from common.storage import object_exists, upload_file
 
@@ -41,8 +41,14 @@ async def upload(file: UploadFile, current_user: User = Depends(require_user)) -
 
         # Magic-byte sniffing + ffprobe container name, not the client-supplied extension/Content-Type (§14.2).
         detected_mime = magic.from_file(tmp_path, mime=True)
+        if not may_probe(detected_mime):
+            raise ApiError(
+                "UNSUPPORTED_FORMAT",
+                f"지원하지 않는 오디오 형식입니다. 지원 형식: {SUPPORTED_LABEL}",
+                {"detected_mime": detected_mime},
+            )
         try:
-            meta = probe(tmp_path)
+            meta = probe_upload(tmp_path, settings.max_upload_duration_sec)
         except ProbeError as exc:
             raise ApiError(
                 "UNSUPPORTED_FORMAT",

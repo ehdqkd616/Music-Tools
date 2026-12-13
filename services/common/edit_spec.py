@@ -57,3 +57,19 @@ class EditRequest(BaseModel):
     def to_spec(self) -> dict:
         """워커(tasks.edit_audio)가 job.params에서 읽는 형태."""
         return self.model_dump(mode="json")
+
+
+# 브라우저 디코더와 ffprobe가 재는 길이 차이를 봐준다
+SOURCE_SLACK_SEC = 0.5
+
+
+def source_problem(req: EditRequest, source_duration: float) -> str | None:
+    """원본 길이와 맞지 않는 요청이면 사용자에게 보여줄 이유, 괜찮으면 None.
+    화면의 편집은 원본 소리를 늘리지 않으므로, 원본보다 많은 소리를 쓰는 요청은 비정상이다."""
+    limit = source_duration + SOURCE_SLACK_SEC
+    sources = [s for s in req.segments if s.type == "source"]
+    if any(s.start >= limit for s in sources):
+        return "편집 구간이 원본 길이를 넘었어요."
+    if sum(min(s.end, source_duration) - s.start for s in sources) > limit:
+        return "원본보다 긴 구간은 쓸 수 없어요."
+    return None

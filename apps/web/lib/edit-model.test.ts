@@ -7,6 +7,7 @@ import {
   initialDoc,
   keepRange,
   locate,
+  needsReposition,
   silenceRange,
   toRequest,
   totalDuration,
@@ -92,4 +93,17 @@ test("toRequest maps to the API body", () => {
     speed: 1.25,
     format: "mp3",
   });
+});
+
+test("volume, fade, speed and normalize changes do not move playback", () => {
+  const doc = ten();
+  for (const next of [{ ...doc, gainDb: -3 }, { ...doc, fadeIn: 2 }, { ...doc, fadeOut: 1 }, { ...doc, speed: 1.5 }, { ...doc, normalize: true }, { ...doc, padEnd: 4 }]) {
+    assert.equal(needsReposition(doc, next), false);
+  }
+});
+
+test("cuts and leading padding move playback", () => {
+  const doc = ten();
+  assert.equal(needsReposition(doc, deleteRange(doc, 1, 2)), true);
+  assert.equal(needsReposition(doc, { ...doc, padStart: 1 }), true);
 });

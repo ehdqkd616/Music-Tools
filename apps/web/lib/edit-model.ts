@@ -135,6 +135,11 @@ export function locate(doc: EditDoc, t: number): { index: number; offset: number
   return null;
 }
 
+/** 재생 중 문서가 바뀌었을 때 재생 위치를 다시 잡아야 하는지 — 볼륨·페이드·속도 등은 그대로 이어 재생한다. */
+export function needsReposition(prev: EditDoc, next: EditDoc): boolean {
+  return prev.segments !== next.segments || prev.padStart !== next.padStart;
+}
+
 export function toRequest(doc: EditDoc, mediaId: string, format: EditFormat): EditRequestBody {
   return {
     media_id: mediaId,

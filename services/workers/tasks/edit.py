@@ -13,7 +13,7 @@ from common.ffprobe import probe
 from common.storage import download_file, upload_file
 
 from ..celery_app import app
-from ..dsp.edit import assemble, output_codec
+from ..dsp.edit import build_content, frames_needed, measure_loudness, normalize_gain, output_codec, write_output
 from ..dsp.pitch import time_stretch
 from ..job_lifecycle import claim_cached_outputs, mark_failed, mark_progress, mark_running, mark_succeeded, register_media
 from .dsp import _load_job
@@ -46,12 +46,24 @@ def edit_audio(self, job_id: str) -> dict:
         download_file(media.storage_key, local_src)
 
         mark_progress(job_id, 20, "editing")
-        audio, sr = sf.read(ensure_wav(local_src), dtype="float32", always_2d=True)
-        edited = assemble(audio, sr, spec)
+        wav_path = ensure_wav(local_src)
+        sr = sf.info(wav_path).samplerate
+        # 마지막으로 쓰는 지점까지만 읽는다 (15분 스테레오도 원본 한 벌 + 결과 한 벌만 메모리에)
+        audio, sr = sf.read(wav_path, frames=frames_needed(spec, sr), dtype="float32", always_2d=True)
+        content = build_content(audio, sr, spec)
         del audio
+
+        gain = 10 ** (float(spec.get("gain_db", 0.0)) / 20)
+        if spec.get("normalize"):
+            mark_progress(job_id, 35, "editing")
+            measure_path = os.path.join(work_dir, "content.wav")
+            write_output(measure_path, content, sr, {"pad_start": 0, "pad_end": 0}, 1.0)
+            gain *= normalize_gain(*measure_loudness(measure_path))
+            os.remove(measure_path)
+
         stage_path = os.path.join(work_dir, "edited.wav")
-        sf.write(stage_path, edited, sr, subtype="FLOAT")
-        del edited
+        write_output(stage_path, content, sr, spec, gain)
+        del content
 
         speed = float(spec.get("speed", 1.0))
         if abs(speed - 1.0) > 1e-6:

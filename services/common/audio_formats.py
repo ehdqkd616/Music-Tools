@@ -49,3 +49,11 @@ def detect_format(magic_mime: str, format_name: str | None, has_audio: bool) -> 
     if not format_name:
         return None
     return FORMAT_NAME_EXT.get(format_name.split(",")[0])
+
+
+def may_probe(magic_mime: str) -> bool:
+    """ffprobe에 넘겨도 되는 파일인지 — 텍스트·이미지·문서 등은 FFmpeg demuxer에 아예 넣지 않는다."""
+    return (
+        magic_mime.startswith(("audio/", "video/"))
+        or magic_mime in {"application/octet-stream", "application/ogg"}
+    )

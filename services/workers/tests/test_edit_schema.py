@@ -60,3 +60,21 @@ def test_rejects_result_longer_than_30_minutes():
 def test_slow_speed_counts_toward_result_length():
     with pytest.raises(ValidationError):
         EditRequest(**body(segments=[{"type": "source", "start": 0, "end": 1000}], speed=0.5))
+
+
+def test_source_check_accepts_ranges_inside_source():
+    from common.edit_spec import source_problem
+    req = EditRequest(**body(segments=[{"type": "source", "start": 0, "end": 10.3}]))
+    assert source_problem(req, 10.0) is None
+
+
+def test_source_check_rejects_range_starting_after_end():
+    from common.edit_spec import source_problem
+    req = EditRequest(**body(segments=[{"type": "source", "start": 0, "end": 5}, {"type": "source", "start": 11, "end": 12}]))
+    assert source_problem(req, 10.0)
+
+
+def test_source_check_rejects_reusing_more_audio_than_source():
+    from common.edit_spec import source_problem
+    segs = [{"type": "source", "start": 0, "end": 10}] * 3
+    assert source_problem(EditRequest(**body(segments=segs)), 10.0)

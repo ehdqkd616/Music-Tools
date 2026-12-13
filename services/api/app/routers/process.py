@@ -5,6 +5,7 @@ from common.celery_client import send_task
 from common.config import get_settings
 from common.db.models import Job, User
 from common.db.session import SessionLocal
+from common.edit_spec import source_problem
 from common.media_registry import clone_media_for_user
 from common.stems import STEM_ORDER, cached_output_ids, separation_model
 from common.transcription import INSTRUMENTS, pipeline_version
@@ -214,23 +215,14 @@ def process_mix(body: MixRequest, current_user: User = Depends(require_user)) ->
     )
 
 
-# 원본 길이보다 이만큼까지는 넘어가도 허용 (브라우저 디코더와 ffprobe 길이 차이)
-EDIT_DURATION_SLACK_SEC = 0.5
-
-
 @router.post("/edit", response_model=JobCreatedResponse)
 def process_edit(body: EditRequest, current_user: User = Depends(require_user)) -> JobCreatedResponse:
     db = SessionLocal()
     try:
         media = get_accessible_media(db, body.media_id, current_user)
-        duration = float(media.duration_sec or 0)
-        last_end = max(s.end for s in body.segments if s.type == "source")
-        if duration and last_end > duration + EDIT_DURATION_SLACK_SEC:
-            raise ApiError(
-                "VALIDATION_ERROR",
-                "편집 구간이 원본 길이를 넘었어요.",
-                {"duration_sec": duration, "segment_end": last_end},
-            )
+        problem = source_problem(body, float(media.duration_sec or 0))
+        if problem:
+            raise ApiError("VALIDATION_ERROR", problem, {"duration_sec": float(media.duration_sec or 0)})
         job = create_job(db, "edit", body.media_id, body.to_spec(), user_id=current_user.id)
     finally:
         db.close()

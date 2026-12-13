@@ -6,7 +6,7 @@
 // 음량 맞추기(−14 LUFS)는 서버에서만 계산하므로 미리듣기에는 반영되지 않는다.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { contentDuration, locate, segmentLength, totalDuration, type EditDoc } from "@/lib/edit-model";
+import { contentDuration, locate, needsReposition, segmentLength, totalDuration, type EditDoc } from "@/lib/edit-model";
 
 const SEGMENT_END_SLACK = 0.01; // 세그먼트 끝 이만큼 전이면 다음으로 넘어간다
 const UI_INTERVAL_MS = 50; // 화면 갱신 주기 (매 프레임 다시 그리지 않게)
@@ -174,14 +174,20 @@ export function useEditPlayer(url: string | null, doc: EditDoc | null) {
     [enter],
   );
 
-  // 재생 중에 편집하면 같은 자리에서 새 문서대로 이어서 재생
+  // 재생 중에 편집하면 같은 자리에서 새 문서대로 이어서 재생.
+  // 볼륨·페이드는 tick의 GainNode가, 속도는 playbackRate가 맡으므로 다시 찾아가지(seek) 않는다.
+  const prevDocRef = useRef<EditDoc | null>(null);
   useEffect(() => {
+    const prev = prevDocRef.current;
+    prevDocRef.current = doc;
     if (!doc) return;
+    if (audioRef.current) audioRef.current.playbackRate = doc.speed;
+    if (!prev || !needsReposition(prev, doc)) return;
+    // 앞 공백만 바뀌면 듣던 소리 위치가 그대로 유지되게 같은 만큼 민다
+    if (prev.segments === doc.segments) posRef.current = Math.max(0, posRef.current + doc.padStart - prev.padStart);
     const total = totalDuration(doc);
-    if (posRef.current > total) {
-      posRef.current = total;
-      setTime(total);
-    }
+    if (posRef.current > total) posRef.current = total;
+    setTime(posRef.current);
     if (playingRef.current) enter(posRef.current);
   }, [doc, enter]);
 
