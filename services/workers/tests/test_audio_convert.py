@@ -21,12 +21,20 @@ def test_uncommon_format_becomes_readable_wav(tmp_path):
     assert sr == 44100 and abs(len(data) - 44100) < 2048
 
 
-def test_common_formats_are_left_alone(tmp_path):
+def test_every_upload_format_becomes_readable_by_soundfile(tmp_path):
+    """분리(torchaudio)는 libsndfile 백엔드만 있어 m4a(AAC)를 못 읽는다 — 결과는 항상 soundfile로 열려야 한다."""
     for ext in ("mp3", "m4a", "wav", "flac"):
         src = tmp_path / f"source.{ext}"
         _make(src)
-        assert ensure_common(str(src)) == str(src)
+        data, sr = sf.read(ensure_common(str(src)))
+        assert sr == 44100 and len(data) > 40000
 
+
+def test_formats_soundfile_reads_are_left_alone(tmp_path):
+    for ext in ("mp3", "wav", "flac"):
+        src = tmp_path / f"source.{ext}"
+        _make(src)
+        assert ensure_common(str(src)) == str(src)
 
 def test_ensure_wav_can_keep_full_precision(tmp_path):
     from common.audio_convert import ensure_wav

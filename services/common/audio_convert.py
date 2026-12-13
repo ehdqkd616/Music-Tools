@@ -33,12 +33,13 @@ def ensure_wav(src: str, float32: bool = False) -> str:
     return dst
 
 
-COMMON_EXTS = LIBSNDFILE_EXTS | {"mp3", "m4a"}
+# libsndfile(1.1+)이 직접 읽는 형식. m4a(AAC·ALAC)는 못 읽는다.
+COMMON_EXTS = LIBSNDFILE_EXTS | {"mp3"}
 
 
 def ensure_common(src: str) -> str:
-    """mp3/m4a/wav/flac/aiff는 그대로, 그 밖의 형식(wma·amr·caf·ogg 등)은 WAV로 바꾼 경로.
-    torchaudio·librosa가 바로 못 읽는 녹음 형식도 분리·분석에 넣을 수 있게 한다."""
+    """mp3/wav/flac/aiff는 그대로, 그 밖의 형식(m4a·wma·amr·caf·ogg 등)은 WAV로 바꾼 경로.
+    분리(torchaudio)는 libsndfile 백엔드만 있어 libsndfile이 못 읽는 형식은 모두 WAV로 넘긴다."""
     if Path(src).suffix.lstrip(".").lower() in COMMON_EXTS:
         return src
     return ensure_wav(src)

@@ -47,7 +47,7 @@ def separate_stems(self, job_id: str) -> dict:
     try:
         local_src = os.path.join(work_dir, "source" + os.path.splitext(storage_key)[1])
         download_file(storage_key, local_src)
-        local_src = ensure_common(local_src)  # wma·amr 등은 torchaudio가 못 읽으므로 WAV로
+        local_src = ensure_common(local_src)  # m4a·wma·amr 등은 torchaudio(libsndfile)가 못 읽으므로 WAV로
 
         mark_progress(job_id, 5, "separating")
         model = load_model(model_name)  # cached — separate() below loads the same instance
