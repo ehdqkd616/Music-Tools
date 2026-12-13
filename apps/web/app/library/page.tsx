@@ -96,7 +96,7 @@ export default function LibraryPage() {
                 <img src={item.thumbnail} alt="" className="w-20 h-12 object-cover rounded-md shrink-0" />
               ) : (
                 <div className="w-20 h-12 rounded-md bg-white/5 shrink-0 flex items-center justify-center text-white/30 text-xs">
-                  {item.source_type === "upload" ? "파일" : "YT"}
+                  {item.source_type === "upload" ? "파일" : item.source_type === "derived" ? "편집" : "YT"}
                 </div>
               )}
 
@@ -129,6 +129,12 @@ export default function LibraryPage() {
                 className="rounded-md border border-white/10 hover:border-white/30 px-3 py-1.5 text-xs whitespace-nowrap"
               >
                 🎚 악기 분리
+              </button>
+              <button
+                onClick={() => router.push(`/edit?media=${item.media_id}`)}
+                className="rounded-md border border-white/10 hover:border-white/30 px-3 py-1.5 text-xs whitespace-nowrap"
+              >
+                ✂️ 편집
               </button>
               <button
                 onClick={() => router.push(`/transcribe?media=${item.media_id}`)}

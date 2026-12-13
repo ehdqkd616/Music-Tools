@@ -17,6 +17,9 @@ export default function SiteHeader() {
         <a href="/transcribe" className="hover:text-white whitespace-nowrap">
           채보
         </a>
+        <a href="/edit" className="hover:text-white whitespace-nowrap">
+          편집
+        </a>
         <a href="/library" className="hover:text-white whitespace-nowrap">
           내 작업
         </a>
