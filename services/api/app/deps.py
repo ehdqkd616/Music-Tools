@@ -63,7 +63,7 @@ def client_subject(request: Request, current_user: User | None = None) -> str:
     return f"ip:{digest}"
 
 
-def check_quota(subject: str, action: str, limit: int) -> None:
+def check_quota(subject: str, action: str, limit: int, label: str | None = None) -> None:
     key = f"quota:{subject}:{action}:{date.today().isoformat()}"
     r = get_redis()
     pipe = r.pipeline()
@@ -73,7 +73,7 @@ def check_quota(subject: str, action: str, limit: int) -> None:
     if count > limit:
         raise ApiError(
             "RATE_LIMITED",
-            f"{action} 일일 한도({limit}회)를 초과했습니다.",
+            f"{label or action} 일일 한도({limit}회)를 초과했습니다.",
             {"action": action, "limit": limit},
         )
 
@@ -86,3 +86,14 @@ def enforce_download_quota(request: Request, current_user: User | None = Depends
 def enforce_separate_quota(request: Request, current_user: User | None = Depends(get_current_user)) -> None:
     settings = get_settings()
     check_quota(client_subject(request, current_user), "separate", settings.anon_daily_separate_limit)
+
+
+def enforce_edit_quota(request: Request, current_user: User | None = Depends(get_current_user)) -> None:
+    settings = get_settings()
+    check_quota(client_subject(request, current_user), "edit", settings.daily_edit_limit, "편집")
+
+
+def enforce_edit_preview_quota(request: Request, current_user: User | None) -> None:
+    """미리듣기 변환은 캐시에 없을 때만 센다 (라우터에서 직접 부른다)."""
+    settings = get_settings()
+    check_quota(client_subject(request, current_user), "edit_preview", settings.daily_edit_limit, "미리듣기 변환")

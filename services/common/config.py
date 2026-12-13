@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     max_youtube_duration_sec: int = 1200
     anon_daily_download_limit: int = 10
     anon_daily_separate_limit: int = 2
+    daily_edit_limit: int = 100  # 음원 편집 저장 + 미리듣기 변환, 각각 하루 횟수
     media_ttl_hours: int = 24
 
     proxy_url: str = ""

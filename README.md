@@ -11,7 +11,7 @@
 PDF 악보로 바꾸고 화면에서 악보를 볼 수 있습니다. 피아노는 전용 모델, 나머지는 Spotify Basic Pitch를 씁니다.
 "편집" 페이지에서는 음원·녹음 파일을 파형으로 보며 구간 자르기·삭제·무음 처리, 전체 길이 맞추기(뒷부분 삭제),
 페이드 인/아웃, 앞뒤 공백, 볼륨, 음량 맞추기(−14 LUFS), 속도(음정 유지)를 적용해 원본 품질로 새 파일을 만듭니다.
-브라우저는 편집 목록만 만들고 미리듣기하며, 최종 파일은 `worker-dsp`가 렌더링합니다(원본은 그대로 남음).
+브라우저는 편집 목록을 만들고 그대로 이어 붙인 미리듣기를 재생하며, 최종 파일은 `worker-dsp`가 렌더링합니다(원본은 그대로 남음).
 
 ## 이 환경에서 달라진 점
 
@@ -92,10 +92,18 @@ tools/server-manager/     서버 시작/중지/로그 확인용 Windows GUI
   WAV 변환 후 처리합니다 (`services/common/audio_convert.py`).
 - 업로드는 MP3·WAV·M4A·FLAC 외에 OGG/Opus·AAC·AIFF·CAF·WebM·WMA·AMR·3GP·AC3·WavPack·APE를 받습니다
   (파일 내용으로 판정, `services/common/audio_formats.py`). 브라우저가 직접 못 여는 형식(AMR·WMA 등)은
-  편집 화면에서 MP3 미리듣기로 바꿔 보여주고, "원본과 같게" 저장하면 M4A로 저장됩니다.
-- 편집 미리듣기는 원본을 구간마다 건너뛰며 재생해 이음새에서 아주 짧게 끊길 수 있고, 음량 맞추기는
-  저장할 때만 적용됩니다. 편집 결과는 최대 30분입니다.
+  편집 화면에서 FLAC 미리듣기(원본과 샘플 단위로 같은 시간축)로 바꿔 보여주고, "원본과 같게" 저장하면
+  M4A로 저장됩니다.
+- 편집 미리듣기는 브라우저가 편집 결과를 WAV 하나로 만들어 재생합니다(`apps/web/lib/edit-render.ts`).
+  디코딩한 원본이 약 256MB 안에 들도록 긴 파일은 미리듣기 샘플레이트를 낮춥니다(15분 스테레오 32kHz,
+  1시간 스테레오 8kHz). 저장 파일은 언제나 원본 품질입니다. 음량 맞추기 미리듣기는 샘플 피크 기준이라
+  서버(트루 피크)와 아주 조금 다를 수 있습니다. 편집 결과는 최대 30분입니다.
+- 편집 저장: 무손실(WAV·FLAC·AIFF)은 원본 비트 깊이(16/24/32비트·float)를 지키고, ALAC·Opus 원본은
+  "원본과 같게"에서 같은 코덱으로, 손실 압축(MP3·AAC·Vorbis)은 48kHz 이하 표준 샘플레이트로 저장합니다.
+- 편집 저장과 미리듣기 변환은 사용자마다 하루 각각 `DAILY_EDIT_LIMIT`회(기본 100)까지입니다
+  (미리듣기 변환은 캐시에 없을 때만 셉니다).
 - 테스트: 워커 `docker compose run --rm --no-deps worker-dsp sh -c "pip install -q pytest && pytest -q workers/tests"`,
+  API `docker compose run --rm --no-deps -v ./services/api/tests:/srv/tests api sh -c "pip install -q pytest && pytest -q tests"`,
   웹 `npm test` (apps/web, Node 내장 테스트 러너 + tsx).
 - `packages/shared-types`에 해당하는 OpenAPI → TypeScript 코드 생성 스텝은 아직 없고,
   `apps/web/lib/types.ts`가 API 스키마를 손으로 맞춰 유지합니다.
