@@ -9,6 +9,9 @@
 트랙별 볼륨·솔로로 들어볼 수 있습니다 (재생은 MP3 미리듣기, 다운로드는 원본 WAV).
 "채보" 페이지에서는 악기 하나로 연주한 음원(피아노·기타·베이스·노래·현악기·관악기 등)을 MIDI, MusicXML,
 PDF 악보로 바꾸고 화면에서 악보를 볼 수 있습니다. 피아노는 전용 모델, 나머지는 Spotify Basic Pitch를 씁니다.
+"편집" 페이지에서는 음원·녹음 파일을 파형으로 보며 구간 자르기·삭제·무음 처리, 전체 길이 맞추기(뒷부분 삭제),
+페이드 인/아웃, 앞뒤 공백, 볼륨, 음량 맞추기(−14 LUFS), 속도(음정 유지)를 적용해 원본 품질로 새 파일을 만듭니다.
+브라우저는 편집 목록만 만들고 미리듣기하며, 최종 파일은 `worker-dsp`가 렌더링합니다(원본은 그대로 남음).
 
 ## 이 환경에서 달라진 점
 
@@ -87,10 +90,15 @@ tools/server-manager/     서버 시작/중지/로그 확인용 Windows GUI
   채보해야 합니다.
 - Rubber Band CLI는 libsndfile 포맷(WAV/AIFF/FLAC)만 읽고 쓸 수 있어, 그 외 포맷은 ffmpeg으로
   WAV 변환 후 처리합니다 (`services/common/audio_convert.py`).
+- 업로드는 MP3·WAV·M4A·FLAC 외에 OGG/Opus·AAC·AIFF·CAF·WebM·WMA·AMR·3GP·AC3·WavPack·APE를 받습니다
+  (파일 내용으로 판정, `services/common/audio_formats.py`). 브라우저가 직접 못 여는 형식(AMR·WMA 등)은
+  편집 화면에서 MP3 미리듣기로 바꿔 보여주고, "원본과 같게" 저장하면 M4A로 저장됩니다.
+- 편집 미리듣기는 원본을 구간마다 건너뛰며 재생해 이음새에서 아주 짧게 끊길 수 있고, 음량 맞추기는
+  저장할 때만 적용됩니다. 편집 결과는 최대 30분입니다.
+- 테스트: 워커 `docker compose run --rm --no-deps worker-dsp sh -c "pip install -q pytest && pytest -q workers/tests"`,
+  웹 `npm test` (apps/web, Node 내장 테스트 러너 + tsx).
 - `packages/shared-types`에 해당하는 OpenAPI → TypeScript 코드 생성 스텝은 아직 없고,
   `apps/web/lib/types.ts`가 API 스키마를 손으로 맞춰 유지합니다.
-- 프론트엔드 npm 감사에 postcss 관련 moderate 취약점 1건이 next의 번들 의존성에 남아있습니다
-  (직접 의존성은 패치됨). 빌드 타임 CSS 처리 이슈로 런타임 영향은 없습니다.
 
 ## 라이선스
 

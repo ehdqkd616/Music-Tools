@@ -25,6 +25,7 @@
 | numpy / scipy | 수치 연산 | BSD | |
 | FastAPI, SQLAlchemy, Celery, boto3 등 | 백엔드 프레임워크 | MIT / Apache 2.0 / BSD | |
 | Next.js, React, WaveSurfer.js, Tailwind CSS | 프론트엔드 | MIT | |
+| tsx | 웹 테스트 실행 (개발용) | MIT | 배포 번들에 포함되지 않음 |
 
 ## ⚠️ 주의가 필요한 라이브러리
 
