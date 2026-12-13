@@ -13,29 +13,84 @@ import subprocess
 import numpy as np
 import soundfile as sf
 
+from common.ffprobe import probe
+
 TARGET_LUFS = -14.0
 PEAK_CEILING_DB = -1.0
 SILENCE_LUFS = -70.0  # ebur128 절대 게이트 — 이보다 작으면 사실상 무음
 WRITE_BLOCK = 1 << 18  # 파일에 쓸 때 한 번에 처리할 프레임 수
 
-# 저장 형식 → (확장자, ffmpeg 인코딩 옵션, MIME)
-CODECS = {
-    "mp3": ("mp3", ["-c:a", "libmp3lame", "-b:a", "320k"], "audio/mpeg"),
-    "wav": ("wav", ["-c:a", "pcm_s16le"], "audio/wav"),
-    "flac": ("flac", ["-c:a", "flac"], "audio/flac"),
-    "m4a": ("m4a", ["-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"], "audio/mp4"),
-    "ogg": ("ogg", ["-c:a", "libvorbis", "-q:a", "6"], "audio/ogg"),
-    "aiff": ("aiff", ["-c:a", "pcm_s16be"], "audio/aiff"),
+# 저장 형식 → (확장자, MIME). 실제 인코딩 옵션은 원본에 맞춰 output_codec이 고른다.
+FORMATS = {
+    "mp3": ("mp3", "audio/mpeg"),
+    "wav": ("wav", "audio/wav"),
+    "flac": ("flac", "audio/flac"),
+    "m4a": ("m4a", "audio/mp4"),
+    "ogg": ("ogg", "audio/ogg"),
+    "aiff": ("aiff", "audio/aiff"),
 }
 # "원본과 같게"를 그대로 지킬 수 있는 원본 확장자. 나머지(amr·wma·caf·webm 등)는 M4A로 저장.
-ORIGINAL_KEEPABLE = {"mp3", "wav", "flac", "m4a", "ogg", "aiff"}
+ORIGINAL_KEEPABLE = set(FORMATS)
+
+LOSSLESS_CODECS = {"flac", "alac", "wavpack", "ape", "tta"}
+PCM = {
+    "wav": {"16": "pcm_s16le", "24": "pcm_s24le", "32": "pcm_s32le", "float": "pcm_f32le"},
+    "aiff": {"16": "pcm_s16be", "24": "pcm_s24be", "32": "pcm_s32be", "float": "pcm_s24be"},
+}
+MP3_RATES = {8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000}
+LOSSY_MAX_RATE = 48000  # 손실 압축은 그 이상 샘플레이트가 득이 없고 호환성만 나쁘다
 
 
-def output_codec(fmt: str, source_ext: str) -> tuple[str, list[str], str]:
-    if fmt == "original":
+def source_depth(codec: str | None, bits: int) -> str:
+    """원본 샘플 형식 → "16" | "24" | "32" | "float". 손실 압축 원본은 16비트로 충분하다."""
+    codec = (codec or "").lower()
+    if codec.startswith("pcm_"):
+        if codec.startswith("pcm_f"):
+            return "float"
+        if "24" in codec:
+            return "24"
+        if "32" in codec:
+            return "32"
+        return "16"
+    if codec in LOSSLESS_CODECS and bits > 16:
+        return "24"
+    return "16"
+
+
+def output_codec(
+    fmt: str, source_ext: str, codec: str | None = None, bits: int = 0, sample_rate: int | None = None
+) -> tuple[str, list[str], str]:
+    """저장 형식 → (확장자, ffmpeg 인코딩 옵션, MIME).
+    무손실은 원본 비트 깊이를 지키고, 원본 ALAC·Opus는 같은 코덱으로, 손실 압축은 표준 샘플레이트로 저장한다."""
+    original = fmt == "original"
+    if original:
         fmt = source_ext if source_ext in ORIGINAL_KEEPABLE else "m4a"
-    ext, args, mime = CODECS[fmt]
-    return ext, list(args), mime
+    ext, mime = FORMATS[fmt]
+    depth = source_depth(codec, bits)
+    codec = (codec or "").lower()
+    rate = sample_rate or 0
+
+    if fmt in PCM:
+        return ext, ["-c:a", PCM[fmt][depth]], mime
+    if fmt == "flac":
+        return ext, ["-c:a", "flac", "-sample_fmt", "s16" if depth == "16" else "s32"], mime
+    if fmt == "m4a" and original and codec == "alac":
+        return ext, ["-c:a", "alac", "-sample_fmt", "s16p" if depth == "16" else "s32p"], mime
+    if fmt == "ogg" and original and codec == "opus":
+        return ext, ["-c:a", "libopus", "-b:a", "192k", "-ar", "48000"], mime
+
+    if fmt == "mp3":
+        args = ["-c:a", "libmp3lame", "-b:a", "320k"]
+        if rate and rate not in MP3_RATES:
+            args += ["-ar", str(LOSSY_MAX_RATE if rate > LOSSY_MAX_RATE else 44100)]
+        return ext, args, mime
+    if fmt == "m4a":
+        args = ["-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]
+    else:  # ogg vorbis
+        args = ["-c:a", "libvorbis", "-q:a", "6"]
+    if rate > LOSSY_MAX_RATE:
+        args += ["-ar", str(LOSSY_MAX_RATE)]
+    return ext, args, mime
 
 
 def _frames(seconds: float, sr: int) -> int:
@@ -115,3 +170,17 @@ def normalize_gain(lufs: float | None, peak_db: float | None) -> float:
         return 1.0
     gain_db = min(TARGET_LUFS - lufs, PEAK_CEILING_DB - peak_db)
     return 10 ** (gain_db / 20)
+
+
+
+def make_preview(src: str, dst: str) -> str:
+    """브라우저가 직접 못 여는 원본(AMR·WMA 등)의 편집 화면용 사본 → MIME.
+    FLAC(무손실·인코더 지연 없음)이라 미리듣기에서 고른 위치가 서버가 원본에서 자르는 위치와 샘플 단위로 같다.
+    48kHz를 넘으면 줄여서 내려받는 크기를 아낀다(시간축은 그대로)."""
+    rate = probe(src).get("sample_rate") or 0
+    resample = ["-ar", "48000"] if rate > 48000 else []
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-vn", "-c:a", "flac", "-sample_fmt", "s16", *resample, dst],
+        check=True, capture_output=True, shell=False,
+    )
+    return "audio/flac"

@@ -18,14 +18,16 @@ ENCODE_OPTS = {
 }
 
 
-def ensure_wav(src: str) -> str:
-    """Returns a path guaranteed to be WAV — converts via ffmpeg if `src` isn't already."""
+def ensure_wav(src: str, float32: bool = False) -> str:
+    """Returns a path guaranteed to be WAV — converts via ffmpeg if `src` isn't already.
+    float32=True면 32비트 float WAV로 풀어 24비트 원본(ALAC 등)의 정밀도를 잃지 않는다."""
     ext = Path(src).suffix.lstrip(".").lower()
     if ext in LIBSNDFILE_EXTS:
         return src
     dst = str(Path(src).with_suffix(".wav"))
+    codec = ["-c:a", "pcm_f32le"] if float32 else []
     subprocess.run(
-        ["ffmpeg", "-y", "-i", src, dst],
+        ["ffmpeg", "-y", "-i", src, "-vn", *codec, dst],
         check=True, capture_output=True, shell=False,
     )
     return dst

@@ -26,3 +26,12 @@ def test_common_formats_are_left_alone(tmp_path):
         src = tmp_path / f"source.{ext}"
         _make(src)
         assert ensure_common(str(src)) == str(src)
+
+
+def test_ensure_wav_can_keep_full_precision(tmp_path):
+    from common.audio_convert import ensure_wav
+
+    src = tmp_path / "source.m4a"
+    _make(src, "-c:a", "alac", "-sample_fmt", "s32p")
+    out = ensure_wav(str(src), float32=True)
+    assert sf.info(out).subtype == "FLOAT"

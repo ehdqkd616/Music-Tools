@@ -41,6 +41,8 @@ def probe(path: str, extra_args: list[str] | None = None) -> dict:
         "sample_rate": int(audio_stream["sample_rate"]) if audio_stream.get("sample_rate") else None,
         "channels": audio_stream.get("channels"),
         "codec": audio_stream.get("codec_name"),
+        # 무손실 원본의 비트 깊이 (편집본을 같은 깊이로 저장할 때 쓴다). 모르면 0
+        "bits": int(audio_stream.get("bits_per_raw_sample") or audio_stream.get("bits_per_sample") or 0),
         "has_audio": bool(audio_stream),
         "format_name": fmt.get("format_name"),
     }

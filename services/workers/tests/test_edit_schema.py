@@ -78,3 +78,16 @@ def test_source_check_rejects_reusing_more_audio_than_source():
     from common.edit_spec import source_problem
     segs = [{"type": "source", "start": 0, "end": 10}] * 3
     assert source_problem(EditRequest(**body(segments=segs)), 10.0)
+
+
+def test_source_check_rejects_when_only_the_slack_after_the_end_is_used():
+    """원본 끝 뒤 여유(0.5초) 안에서만 고른 요청은 결과에 원본 소리가 하나도 없다."""
+    from common.edit_spec import source_problem
+    segs = [{"type": "silence", "duration": 2}, {"type": "source", "start": 10.1, "end": 10.4}]
+    assert source_problem(EditRequest(**body(segments=segs)), 10.0)
+
+
+def test_source_check_allows_a_tail_segment_when_other_audio_remains():
+    from common.edit_spec import source_problem
+    segs = [{"type": "source", "start": 0, "end": 3}, {"type": "source", "start": 10.1, "end": 10.4}]
+    assert source_problem(EditRequest(**body(segments=segs)), 10.0) is None

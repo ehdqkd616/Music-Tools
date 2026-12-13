@@ -153,3 +153,86 @@ def test_output_codec_picks_extension(fmt, source_ext, ext):
     out_ext, args, mime = output_codec(fmt, source_ext)
     assert out_ext == ext
     assert mime.startswith("audio/")
+
+
+def _encode(tmp_path, sr, out_ext, args, name="out"):
+    src = tmp_path / f"stage_{name}.wav"
+    t = np.arange(int(0.2 * sr)) / sr
+    sf.write(str(src), (0.5 * np.sin(2 * np.pi * 440 * t)).astype(np.float32), sr, subtype="FLOAT")
+    out = tmp_path / f"{name}.{out_ext}"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(src), "-vn", *args, str(out)], check=True)
+    return out
+
+
+def _stream(path):
+    from common.ffprobe import probe
+    return probe(str(path))
+
+
+@pytest.mark.parametrize("fmt, source_ext, codec, bits, subtype", [
+    ("original", "wav", "pcm_s24le", 24, "PCM_24"),
+    ("original", "wav", "pcm_f32le", 32, "FLOAT"),
+    ("original", "wav", "pcm_s16le", 16, "PCM_16"),
+    ("original", "aiff", "pcm_s24be", 24, "PCM_24"),
+    ("original", "flac", "flac", 24, "PCM_24"),
+    ("original", "flac", "flac", 16, "PCM_16"),
+    ("wav", "flac", "flac", 24, "PCM_24"),
+    ("flac", "wav", "pcm_s24le", 24, "PCM_24"),
+    ("wav", "mp3", "mp3", 0, "PCM_16"),
+])
+def test_lossless_output_keeps_source_bit_depth(tmp_path, fmt, source_ext, codec, bits, subtype):
+    ext, args, _ = output_codec(fmt, source_ext, codec=codec, bits=bits, sample_rate=48000)
+    out = _encode(tmp_path, 48000, ext, args)
+    assert sf.info(str(out)).subtype == subtype
+
+
+def test_original_alac_stays_lossless_24_bit(tmp_path):
+    ext, args, mime = output_codec("original", "m4a", codec="alac", bits=24, sample_rate=48000)
+    assert (ext, mime) == ("m4a", "audio/mp4")
+    meta = _stream(_encode(tmp_path, 48000, ext, args))
+    assert meta["codec"] == "alac" and meta["bits"] == 24
+
+
+def test_original_opus_stays_opus(tmp_path):
+    ext, args, _ = output_codec("original", "ogg", codec="opus", sample_rate=48000)
+    assert _stream(_encode(tmp_path, 48000, ext, args))["codec"] == "opus"
+
+
+@pytest.mark.parametrize("fmt, codec, rate_in, rate_out", [
+    ("m4a", "pcm_s24le", 192000, 48000),
+    ("original", "aac", 96000, 48000),
+    ("mp3", "pcm_s24le", 96000, 48000),
+    ("mp3", "pcm_s16le", 11000, 44100),
+    ("m4a", "pcm_s16le", 44100, 44100),
+])
+def test_lossy_output_uses_a_standard_rate(tmp_path, fmt, codec, rate_in, rate_out):
+    ext, args, _ = output_codec(fmt, "m4a" if fmt == "original" else "wav", codec=codec, bits=24, sample_rate=rate_in)
+    assert _stream(_encode(tmp_path, rate_in, ext, args))["sample_rate"] == rate_out
+
+
+def test_probe_reports_bit_depth(tmp_path):
+    path = tmp_path / "deep.wav"
+    sf.write(str(path), np.zeros(800, dtype=np.float32), 8000, subtype="PCM_24")
+    assert _stream(path)["bits"] == 24
+
+
+def test_preview_keeps_the_source_timeline_sample_exact(tmp_path):
+    """미리듣기에서 고른 위치 = 서버가 원본에서 자르는 위치 (MP3는 인코더 지연만큼 밀렸다)."""
+    from common.audio_convert import ensure_wav
+    from workers.dsp.edit import make_preview
+
+    sr = 44100
+    clicks = np.zeros(sr * 2, dtype=np.float32)
+    clicks[[11025, 50000]] = 0.9
+    wav = tmp_path / "clicks.wav"
+    sf.write(str(wav), clicks, sr)
+    src = tmp_path / "source.wma"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(wav), "-c:a", "wmav2", "-b:a", "192k", str(src)], check=True)
+
+    preview = tmp_path / "preview.flac"
+    mime = make_preview(str(src), str(preview))
+    original, _ = sf.read(ensure_wav(str(src), float32=True), dtype="float32", always_2d=True)
+    shown, shown_sr = sf.read(str(preview), dtype="float32", always_2d=True)
+    assert mime == "audio/flac" and shown_sr == sr
+    assert int(np.argmax(np.abs(shown[:, 0]))) == int(np.argmax(np.abs(original[:, 0])))
+    assert abs(len(shown) - len(original)) <= 1

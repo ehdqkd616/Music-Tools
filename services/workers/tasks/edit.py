@@ -13,13 +13,12 @@ from common.ffprobe import probe
 from common.storage import download_file, upload_file
 
 from ..celery_app import app
-from ..dsp.edit import build_content, frames_needed, measure_loudness, normalize_gain, output_codec, write_output
+from ..dsp.edit import (
+    build_content, frames_needed, make_preview, measure_loudness, normalize_gain, output_codec, write_output,
+)
 from ..dsp.pitch import time_stretch
 from ..job_lifecycle import claim_cached_outputs, mark_failed, mark_progress, mark_running, mark_succeeded, register_media
 from .dsp import _load_job
-
-MP3_RATES = {8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000}
-
 
 def _source_ext(storage_key: str) -> str:
     return os.path.splitext(storage_key)[1].lstrip(".").lower()
@@ -46,7 +45,8 @@ def edit_audio(self, job_id: str) -> dict:
         download_file(media.storage_key, local_src)
 
         mark_progress(job_id, 20, "editing")
-        wav_path = ensure_wav(local_src)
+        source_meta = probe(local_src)
+        wav_path = ensure_wav(local_src, float32=True)
         sr = sf.info(wav_path).samplerate
         # 마지막으로 쓰는 지점까지만 읽는다 (15분 스테레오도 원본 한 벌 + 결과 한 벌만 메모리에)
         audio, sr = sf.read(wav_path, frames=frames_needed(spec, sr), dtype="float32", always_2d=True)
@@ -73,9 +73,10 @@ def edit_audio(self, job_id: str) -> dict:
             stage_path = stretched
 
         mark_progress(job_id, 75, "encoding")
-        ext, codec_args, mime = output_codec(spec.get("format", "original"), src_ext)
-        if ext == "mp3" and sr not in MP3_RATES:
-            codec_args += ["-ar", "48000" if sr > 48000 else "44100"]
+        ext, codec_args, mime = output_codec(
+            spec.get("format", "original"), src_ext,
+            codec=source_meta["codec"], bits=source_meta["bits"], sample_rate=sr,
+        )
         out_path = os.path.join(work_dir, f"out.{ext}")
         _ffmpeg("-i", stage_path, "-vn", *codec_args, out_path)
 
@@ -118,7 +119,7 @@ def edit_audio(self, job_id: str) -> dict:
 
 @app.task(name="tasks.edit_preview", bind=True, max_retries=1)
 def edit_preview(self, job_id: str) -> dict:
-    """브라우저가 직접 못 여는 형식(AMR·WMA 등)을 편집 화면에서 듣고 볼 수 있게 MP3로 바꾼다."""
+    """브라우저가 직접 못 여는 형식(AMR·WMA 등)을 편집 화면에서 듣고 볼 수 있게 FLAC으로 바꾼다."""
     _, media, user_id = _load_job(job_id)
     mark_running(job_id)
 
@@ -135,20 +136,20 @@ def edit_preview(self, job_id: str) -> dict:
         local_src = os.path.join(work_dir, f"source.{_source_ext(media.storage_key)}")
         download_file(media.storage_key, local_src)
         mark_progress(job_id, 30, "converting")
-        out_path = os.path.join(work_dir, "preview.mp3")
-        _ffmpeg("-i", local_src, "-vn", "-c:a", "libmp3lame", "-b:a", "192k", "-ar", "44100", out_path)
+        out_path = os.path.join(work_dir, "preview.flac")
+        mime = make_preview(local_src, out_path)
 
         meta = probe(out_path)
         out_hash = content_hash(out_path)
-        storage_key = f"processed/{out_hash}.mp3"
-        upload_file(out_path, storage_key, "audio/mpeg")
+        storage_key = f"processed/{out_hash}.flac"
+        upload_file(out_path, storage_key, mime)
         media_id = register_media(
             kind="processed",
             source_type="derived",
             parent_id=media.id,
             content_hash=out_hash,
             storage_key=storage_key,
-            mime_type="audio/mpeg",
+            mime_type=mime,
             size_bytes=os.path.getsize(out_path),
             duration_sec=meta["duration_sec"],
             sample_rate=meta["sample_rate"],

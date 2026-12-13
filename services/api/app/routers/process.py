@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from common.cache import cache_get, l2_key, pitch_key, preview_key, tempo_key, transcribe_key
 from common.celery_client import send_task
@@ -10,7 +10,9 @@ from common.media_registry import clone_media_for_user
 from common.stems import STEM_ORDER, cached_output_ids, separation_model
 from common.transcription import INSTRUMENTS, pipeline_version
 
-from ..deps import enforce_separate_quota, get_accessible_media, require_user
+from ..deps import (
+    enforce_edit_preview_quota, enforce_edit_quota, enforce_separate_quota, get_accessible_media, require_user,
+)
 from ..errors import ApiError
 from ..job_utils import ETA_SEC, create_job, queue_position
 from ..schemas.jobs import JobCreatedResponse
@@ -215,7 +217,7 @@ def process_mix(body: MixRequest, current_user: User = Depends(require_user)) ->
     )
 
 
-@router.post("/edit", response_model=JobCreatedResponse)
+@router.post("/edit", response_model=JobCreatedResponse, dependencies=[Depends(enforce_edit_quota)])
 def process_edit(body: EditRequest, current_user: User = Depends(require_user)) -> JobCreatedResponse:
     db = SessionLocal()
     try:
@@ -234,8 +236,10 @@ def process_edit(body: EditRequest, current_user: User = Depends(require_user)) 
 
 
 @router.post("/edit-preview", response_model=JobCreatedResponse)
-def process_edit_preview(body: EditPreviewRequest, current_user: User = Depends(require_user)) -> JobCreatedResponse:
-    """브라우저가 직접 못 여는 형식을 편집 화면에서 쓸 수 있게 MP3 미리듣기를 만든다."""
+def process_edit_preview(
+    body: EditPreviewRequest, request: Request, current_user: User = Depends(require_user)
+) -> JobCreatedResponse:
+    """브라우저가 직접 못 여는 형식을 편집 화면에서 쓸 수 있게 FLAC 미리듣기를 만든다."""
     db = SessionLocal()
     try:
         media = get_accessible_media(db, body.media_id, current_user)
@@ -244,6 +248,7 @@ def process_edit_preview(body: EditPreviewRequest, current_user: User = Depends(
             job = _record_cache_hit(db, "preview", body, current_user, [cached["media_id"]])
             if job:
                 return JobCreatedResponse(job_id=job.id, status="succeeded", cached=True)
+        enforce_edit_preview_quota(request, current_user)
         job = create_job(db, "preview", body.media_id, body.model_dump(), user_id=current_user.id)
     finally:
         db.close()

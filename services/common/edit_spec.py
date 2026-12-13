@@ -61,6 +61,8 @@ class EditRequest(BaseModel):
 
 # 브라우저 디코더와 ffprobe가 재는 길이 차이를 봐준다
 SOURCE_SLACK_SEC = 0.5
+# 결과에 실제 원본 소리가 이만큼은 있어야 한다 (여유 구간만 고르면 공백만 나온다)
+MIN_AUDIO_SEC = 0.01
 
 
 def source_problem(req: EditRequest, source_duration: float) -> str | None:
@@ -70,6 +72,9 @@ def source_problem(req: EditRequest, source_duration: float) -> str | None:
     sources = [s for s in req.segments if s.type == "source"]
     if any(s.start >= limit for s in sources):
         return "편집 구간이 원본 길이를 넘었어요."
-    if sum(min(s.end, source_duration) - s.start for s in sources) > limit:
+    used = [max(0.0, min(s.end, source_duration) - s.start) for s in sources]
+    if sum(used) > limit:
         return "원본보다 긴 구간은 쓸 수 없어요."
+    if sum(used) < MIN_AUDIO_SEC:
+        return "남길 음원 구간이 원본 범위 밖이에요."
     return None
