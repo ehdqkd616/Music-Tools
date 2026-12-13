@@ -41,4 +41,5 @@ def probe(path: str) -> dict:
         "channels": audio_stream.get("channels"),
         "codec": audio_stream.get("codec_name"),
         "has_audio": bool(audio_stream),
+        "format_name": fmt.get("format_name"),
     }

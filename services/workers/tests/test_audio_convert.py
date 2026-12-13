@@ -1,0 +1,28 @@
+import subprocess
+
+import soundfile as sf
+
+from common.audio_convert import ensure_common
+
+
+def _make(path, *codec):
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=1", *codec, str(path)],
+        check=True,
+    )
+
+
+def test_uncommon_format_becomes_readable_wav(tmp_path):
+    src = tmp_path / "source.x-ms-wma"
+    _make(src, "-c:a", "wmav2", "-f", "asf")
+    out = ensure_common(str(src))
+    assert out.endswith(".wav")
+    data, sr = sf.read(out)
+    assert sr == 44100 and abs(len(data) - 44100) < 2048
+
+
+def test_common_formats_are_left_alone(tmp_path):
+    for ext in ("mp3", "m4a", "wav", "flac"):
+        src = tmp_path / f"source.{ext}"
+        _make(src)
+        assert ensure_common(str(src)) == str(src)

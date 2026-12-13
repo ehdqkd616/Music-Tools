@@ -174,7 +174,7 @@ export default function StemsPage() {
           </div>
           <SourceInput
             disabled={starting}
-            hint={starting ? "분리를 시작하는 중…" : "MP3 · WAV · M4A · FLAC, 보통 1~2분 걸려요."}
+            hint={starting ? "분리를 시작하는 중…" : "MP3 · WAV · M4A 등, 보통 1~2분 걸려요."}
             onReady={(mediaId, title) => {
               setSourceTitle(title);
               void startSeparate(mediaId, count);

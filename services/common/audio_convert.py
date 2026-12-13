@@ -31,6 +31,17 @@ def ensure_wav(src: str) -> str:
     return dst
 
 
+COMMON_EXTS = LIBSNDFILE_EXTS | {"mp3", "m4a"}
+
+
+def ensure_common(src: str) -> str:
+    """mp3/m4a/wav/flac/aiff는 그대로, 그 밖의 형식(wma·amr·caf·ogg 등)은 WAV로 바꾼 경로.
+    torchaudio·librosa가 바로 못 읽는 녹음 형식도 분리·분석에 넣을 수 있게 한다."""
+    if Path(src).suffix.lstrip(".").lower() in COMMON_EXTS:
+        return src
+    return ensure_wav(src)
+
+
 def encode(src_wav: str, dst: str, output_format: str) -> str:
     args, _ = ENCODE_OPTS.get(output_format, ENCODE_OPTS["mp3-320"])
     subprocess.run(

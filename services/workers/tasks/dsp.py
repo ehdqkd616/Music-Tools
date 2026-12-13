@@ -6,7 +6,7 @@ import uuid
 import numpy as np
 import soundfile as sf
 
-from common.audio_convert import encode, ensure_wav
+from common.audio_convert import encode, ensure_common, ensure_wav
 from common.cache import L3_TTL, L4_TTL, cache_get, cache_set, content_hash, l3_key, pitch_key, tempo_key
 from common.db.models import Analysis, Job, Media
 from common.db.session import session_scope
@@ -247,9 +247,9 @@ def analyze_media(self, media_id: str) -> dict:
 
     work_dir = tempfile.mkdtemp(prefix="analyze_")
     try:
-        local_path = os.path.join(work_dir, "source")
+        local_path = os.path.join(work_dir, "source" + os.path.splitext(storage_key)[1])
         download_file(storage_key, local_path)
-        result = analyze_file(local_path)
+        result = analyze_file(ensure_common(local_path))
 
         with session_scope() as db:
             db.merge(

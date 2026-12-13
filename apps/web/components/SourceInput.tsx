@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import JobProgress from "@/components/JobProgress";
 import UrlInput from "@/components/UrlInput";
 import { api, ApiError } from "@/lib/api-client";
+import { AUDIO_ACCEPT } from "@/lib/audio-formats";
 
 interface Props {
   // 음원이 서버에 준비되면 호출된다 (업로드 완료, 또는 유튜브 오디오 가져오기 완료).
@@ -89,7 +90,7 @@ export default function SourceInput({ onReady, disabled, hint }: Props) {
         <input
           ref={fileInputRef}
           type="file"
-          accept="audio/*,.mp3,.wav,.m4a,.flac"
+          accept={AUDIO_ACCEPT}
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];

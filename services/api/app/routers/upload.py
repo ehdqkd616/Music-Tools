@@ -4,6 +4,7 @@ import tempfile
 import magic
 from fastapi import APIRouter, Depends, UploadFile
 
+from common.audio_formats import SUPPORTED_LABEL, detect_format
 from common.cache import content_hash
 from common.config import get_settings
 from common.db.models import User
@@ -17,16 +18,6 @@ from ..schemas.media import UploadResponse
 
 router = APIRouter()
 
-ALLOWED_MIME_EXT = {
-    "audio/mpeg": "mp3",
-    "audio/x-wav": "wav",
-    "audio/wav": "wav",
-    "audio/vnd.wave": "wav",
-    "audio/mp4": "m4a",
-    "audio/x-m4a": "m4a",
-    "audio/flac": "flac",
-    "audio/x-flac": "flac",
-}
 
 
 @router.post("", response_model=UploadResponse)
@@ -48,23 +39,26 @@ async def upload(file: UploadFile, current_user: User = Depends(require_user)) -
                     )
                 tmp.write(chunk)
 
-        # Magic-byte sniffing, not the client-supplied extension/Content-Type (§14.2).
+        # Magic-byte sniffing + ffprobe container name, not the client-supplied extension/Content-Type (§14.2).
         detected_mime = magic.from_file(tmp_path, mime=True)
-        ext = ALLOWED_MIME_EXT.get(detected_mime)
-        if not ext:
-            raise ApiError(
-                "UNSUPPORTED_FORMAT",
-                "지원하지 않는 파일 형식입니다. MP3/WAV/M4A/FLAC만 업로드할 수 있습니다.",
-                {"detected_mime": detected_mime},
-            )
-
         try:
             meta = probe(tmp_path)
         except ProbeError as exc:
-            raise ApiError("UNSUPPORTED_FORMAT", "파일을 디코딩할 수 없습니다.", {"reason": str(exc)})
+            raise ApiError(
+                "UNSUPPORTED_FORMAT",
+                f"파일을 읽을 수 없습니다. 지원 형식: {SUPPORTED_LABEL}",
+                {"reason": str(exc), "detected_mime": detected_mime},
+            )
 
-        if not meta["has_audio"]:
-            raise ApiError("UNSUPPORTED_FORMAT", "오디오 트랙을 찾을 수 없습니다.")
+        detected = detect_format(detected_mime, meta.get("format_name"), meta["has_audio"])
+        if not detected:
+            raise ApiError(
+                "UNSUPPORTED_FORMAT",
+                f"지원하지 않는 오디오 형식입니다. 지원 형식: {SUPPORTED_LABEL}",
+                {"detected_mime": detected_mime, "format_name": meta.get("format_name")},
+            )
+        ext, detected_mime = detected
+
         if meta["duration_sec"] > settings.max_upload_duration_sec:
             raise ApiError(
                 "FILE_TOO_LARGE",

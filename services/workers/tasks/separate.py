@@ -5,7 +5,7 @@ from common.cache import L2_TTL, cache_get, cache_set, l2_key
 from common.config import get_settings
 from common.db.models import Media
 from common.db.session import session_scope
-from common.audio_convert import encode
+from common.audio_convert import encode, ensure_common
 from common.stems import STEM_ORDER, cached_output_ids, has_previews, output_names, separation_model
 from common.storage import download_file, upload_file
 
@@ -45,8 +45,9 @@ def separate_stems(self, job_id: str) -> dict:
 
     work_dir = tempfile.mkdtemp(prefix="sep_")
     try:
-        local_src = os.path.join(work_dir, "source")
+        local_src = os.path.join(work_dir, "source" + os.path.splitext(storage_key)[1])
         download_file(storage_key, local_src)
+        local_src = ensure_common(local_src)  # wma·amr 등은 torchaudio가 못 읽으므로 WAV로
 
         mark_progress(job_id, 5, "separating")
         model = load_model(model_name)  # cached — separate() below loads the same instance

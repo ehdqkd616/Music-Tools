@@ -3,6 +3,7 @@ import tempfile
 
 from fastapi import APIRouter, Depends
 
+from common.audio_convert import ensure_common
 from common.cache import L3_TTL, cache_get, cache_set, l3_key
 from common.db.models import Analysis, User
 from common.db.session import SessionLocal
@@ -47,9 +48,9 @@ def analyze(media_id: str, current_user: User = Depends(require_user)) -> Analyz
 
     work_dir = tempfile.mkdtemp(prefix="analyze_")
     try:
-        local_path = os.path.join(work_dir, "source")
+        local_path = os.path.join(work_dir, "source" + os.path.splitext(storage_key)[1])
         download_file(storage_key, local_path)
-        result = analyze_file(local_path)
+        result = analyze_file(ensure_common(local_path))
     finally:
         import shutil
 

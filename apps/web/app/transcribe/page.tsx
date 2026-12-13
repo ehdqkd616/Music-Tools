@@ -174,7 +174,7 @@ export default function TranscribePage() {
           ) : (
             <SourceInput
               disabled={starting}
-              hint={starting ? "채보를 시작하는 중…" : `MP3 · WAV · M4A · FLAC, ${selected.duration}`}
+              hint={starting ? "채보를 시작하는 중…" : `MP3 · WAV · M4A 등, ${selected.duration}`}
               onReady={(mediaId, title) => {
                 setSourceTitle(title);
                 void startTranscribe(mediaId, instrument);

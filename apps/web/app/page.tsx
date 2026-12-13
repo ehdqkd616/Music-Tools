@@ -9,6 +9,7 @@ import Landing from "@/components/landing/Landing";
 import { api, ApiError, triggerDownload } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import type { YoutubeInfoResponse } from "@/lib/types";
+import { AUDIO_ACCEPT } from "@/lib/audio-formats";
 
 type Mode = "idle" | "downloading" | "importing";
 
@@ -122,11 +123,11 @@ export default function Home() {
           onClick={() => fileInputRef.current?.click()}
           className="rounded-lg border border-dashed border-white/20 px-4 py-6 text-center text-sm text-white/50 cursor-pointer hover:border-white/40"
         >
-          {uploading ? "업로드 중…" : "또는 MP3/WAV/M4A/FLAC 파일을 여기로 드래그 (최대 1GB / 1시간)"}
+          {uploading ? "업로드 중…" : "또는 음원·녹음 파일을 여기로 드래그 (최대 1GB / 1시간)"}
           <input
             ref={fileInputRef}
             type="file"
-            accept=".mp3,.wav,.m4a,.flac,audio/*"
+            accept={AUDIO_ACCEPT}
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];
