@@ -7,6 +7,9 @@ class MediaUrlResponse(BaseModel):
     media_id: str
     url: str
     expires_in_sec: int
+    # 편집 화면이 디코딩 전에 미리듣기 샘플레이트를 고를 때 쓴다
+    duration_sec: float | None = None
+    channels: int | None = None
 
 
 class UploadResponse(BaseModel):

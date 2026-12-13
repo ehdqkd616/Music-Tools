@@ -92,27 +92,61 @@ function tidy(segments: Segment[]): Segment[] {
 
 const hasSource = (segments: Segment[]) => segments.some((seg) => seg.type === "source");
 
-/** 타임라인 좌표(공백 포함) → 콘텐츠 좌표로 바꾸고, 빈 결과가 되는 조작은 막는다. */
-function applyRange(doc: EditDoc, a: number, b: number, build: (parts: ReturnType<typeof cut>, len: number) => Segment[]): EditDoc {
+export type RangeOp = "delete" | "keep" | "silence";
+
+const overlap = (a: number, b: number, from: number, to: number) => Math.max(0, Math.min(b, to) - Math.max(a, from));
+
+/** 타임라인 좌표(공백 포함) → 콘텐츠 좌표 [ca, cb]와 앞뒤 공백에 걸친 길이. */
+function split(doc: EditDoc, a: number, b: number) {
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
   const content = contentDuration(doc);
-  const ca = Math.min(Math.max(Math.min(a, b) - doc.padStart, 0), content);
-  const cb = Math.min(Math.max(Math.max(a, b) - doc.padStart, 0), content);
-  if (cb - ca <= EPS) return doc;
-  const segments = tidy(build(cut(doc.segments, ca, cb), cb - ca));
-  if (!hasSource(segments)) return doc;
-  return { ...doc, segments };
+  const ca = Math.min(Math.max(lo - doc.padStart, 0), content);
+  const cb = Math.min(Math.max(hi - doc.padStart, 0), content);
+  const end = doc.padStart + content;
+  return { ca, cb, inPadStart: overlap(lo, hi, 0, doc.padStart), inPadEnd: overlap(lo, hi, end, end + doc.padEnd) };
+}
+
+/** 구간 조작. 음원이 하나도 안 남거나 바뀌는 게 없으면 같은 문서를 그대로 돌려준다 (이유는 rangeProblem). */
+function applyRange(doc: EditDoc, op: RangeOp, a: number, b: number): EditDoc {
+  const { ca, cb, inPadStart, inPadEnd } = split(doc, a, b);
+  const touchesContent = cb - ca > EPS;
+  let next: EditDoc = doc;
+  if (op === "delete") {
+    if (!touchesContent && inPadStart <= EPS && inPadEnd <= EPS) return doc;
+    const parts = cut(doc.segments, ca, cb);
+    const segments = touchesContent ? tidy([...parts.before, ...parts.after]) : doc.segments;
+    next = { ...doc, segments, padStart: doc.padStart - inPadStart, padEnd: doc.padEnd - inPadEnd };
+  } else if (op === "keep") {
+    if (!touchesContent) return doc;
+    next = { ...doc, segments: tidy(cut(doc.segments, ca, cb).middle), padStart: inPadStart, padEnd: inPadEnd };
+  } else {
+    if (!touchesContent) return doc;
+    const { before, after } = cut(doc.segments, ca, cb);
+    next = { ...doc, segments: tidy([...before, { type: "silence", duration: cb - ca }, ...after]) };
+  }
+  return hasSource(next.segments) ? next : doc;
 }
 
 export function deleteRange(doc: EditDoc, a: number, b: number): EditDoc {
-  return applyRange(doc, a, b, ({ before, after }) => [...before, ...after]);
+  return applyRange(doc, "delete", a, b);
 }
 
 export function keepRange(doc: EditDoc, a: number, b: number): EditDoc {
-  return applyRange(doc, a, b, ({ middle }) => middle);
+  return applyRange(doc, "keep", a, b);
 }
 
 export function silenceRange(doc: EditDoc, a: number, b: number): EditDoc {
-  return applyRange(doc, a, b, ({ before, after }, len) => [...before, { type: "silence", duration: len }, ...after]);
+  return applyRange(doc, "silence", a, b);
+}
+
+/** 조작이 거부됐을 때(같은 문서가 돌아왔을 때) 사용자에게 보여줄 이유. */
+export function rangeProblem(doc: EditDoc, op: RangeOp, a: number, b: number): string {
+  const { ca, cb } = split(doc, a, b);
+  const touchesContent = cb - ca > EPS;
+  if (op === "silence") return touchesContent ? "음원을 전부 무음으로 바꿀 수는 없어요." : "선택한 곳은 이미 공백이에요.";
+  if (op === "keep") return "선택한 곳에 음원이 없어요.";
+  return touchesContent ? "음원을 전부 지울 수는 없어요." : "선택한 곳에 지울 게 없어요.";
 }
 
 /** 전체 길이(공백 포함)가 total이 되도록 뒷부분을 잘라낸다. */
@@ -135,9 +169,15 @@ export function locate(doc: EditDoc, t: number): { index: number; offset: number
   return null;
 }
 
-/** 재생 중 문서가 바뀌었을 때 재생 위치를 다시 잡아야 하는지 — 볼륨·페이드·속도 등은 그대로 이어 재생한다. */
-export function needsReposition(prev: EditDoc, next: EditDoc): boolean {
-  return prev.segments !== next.segments || prev.padStart !== next.padStart;
+/** 미리듣기 파일을 다시 만들어야 하는 변경인지 — 볼륨·음량 맞추기·속도는 재생기에서 바로 적용한다. */
+export function needsRebuild(prev: EditDoc, next: EditDoc): boolean {
+  return (
+    prev.segments !== next.segments ||
+    prev.padStart !== next.padStart ||
+    prev.padEnd !== next.padEnd ||
+    prev.fadeIn !== next.fadeIn ||
+    prev.fadeOut !== next.fadeOut
+  );
 }
 
 export function toRequest(doc: EditDoc, mediaId: string, format: EditFormat): EditRequestBody {

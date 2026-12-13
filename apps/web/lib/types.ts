@@ -63,6 +63,8 @@ export interface MediaUrlResponse {
   media_id: string;
   url: string;
   expires_in_sec: number;
+  duration_sec?: number | null;
+  channels?: number | null;
 }
 
 export interface ApiErrorBody {

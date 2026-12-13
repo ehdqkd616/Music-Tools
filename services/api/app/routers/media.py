@@ -102,7 +102,13 @@ def get_media_url(media_id: str, current_user: User = Depends(require_user)) -> 
     try:
         media = get_accessible_media(db, media_id, current_user)
         url = presigned_get_url(media.storage_key, PRESIGN_EXPIRY)
-        return MediaUrlResponse(media_id=media_id, url=url, expires_in_sec=int(PRESIGN_EXPIRY.total_seconds()))
+        return MediaUrlResponse(
+            media_id=media_id,
+            url=url,
+            expires_in_sec=int(PRESIGN_EXPIRY.total_seconds()),
+            duration_sec=media.duration_sec,
+            channels=media.channels,
+        )
     finally:
         db.close()
 

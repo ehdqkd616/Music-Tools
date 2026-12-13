@@ -13,16 +13,19 @@ import {
   deleteRange,
   initialDoc,
   keepRange,
+  rangeProblem,
   resultDuration,
   silenceRange,
   toRequest,
   totalDuration,
   trimToLength,
   type EditDoc,
+  type RangeOp,
 } from "@/lib/edit-model";
+import { previewRate, REDUCED_PREVIEW_RATE, type SourceAudio } from "@/lib/edit-render";
 import { computePeaks } from "@/lib/peaks";
 import { formatTime, parseTime } from "@/lib/timecode";
-import type { EditFormat } from "@/lib/types";
+import type { EditFormat, MediaUrlResponse } from "@/lib/types";
 
 const PEAKS_PER_SEC = 100;
 const HISTORY_LIMIT = 100;
@@ -33,14 +36,27 @@ const KEEPABLE_EXT = new Set(["mp3", "wav", "flac", "m4a", "ogg", "aiff"]);
 type Phase = "choose" | "loading" | "converting" | "editing";
 type History = { past: EditDoc[]; present: EditDoc | null; future: EditDoc[]; lastKey?: string };
 
-async function decodePeaks(url: string): Promise<{ peaks: Float32Array; duration: number }> {
-  const res = await fetch(url);
+type Decoded = { source: SourceAudio; peaks: Float32Array; duration: number };
+
+const RANGE_OPS: Record<RangeOp, (doc: EditDoc, a: number, b: number) => EditDoc> = {
+  delete: deleteRange,
+  keep: keepRange,
+  silence: silenceRange,
+};
+
+async function decodeSource(media: MediaUrlResponse): Promise<Decoded> {
+  const res = await fetch(media.url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.arrayBuffer();
-  // 8 kHz로 줄여서 디코딩 — 파형 그리기엔 충분하고 15분짜리도 메모리를 적게 쓴다
-  const audio = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(data);
+  // 미리듣기와 파형에 쓸 만큼만 — 긴 파일은 샘플레이트를 낮춰 메모리를 아낀다 (lib/edit-render previewRate)
+  const rate = previewRate(media.duration_sec ?? null, media.channels ?? null);
+  const audio = await new OfflineAudioContext(1, 1, rate).decodeAudioData(data);
   const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
-  return { peaks: computePeaks(channels, audio.sampleRate, PEAKS_PER_SEC), duration: audio.duration };
+  return {
+    source: { channels, sampleRate: audio.sampleRate },
+    peaks: computePeaks(channels, audio.sampleRate, PEAKS_PER_SEC),
+    duration: audio.duration,
+  };
 }
 
 function extensionOf(url: string): string {
@@ -108,7 +124,7 @@ export default function EditPage() {
   const [phase, setPhase] = useState<Phase>("choose");
   const [mediaId, setMediaId] = useState<string | null>(null);
   const [title, setTitle] = useState<string | null>(null);
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [source, setSource] = useState<SourceAudio | null>(null);
   const [sourceExt, setSourceExt] = useState("");
   const [peaks, setPeaks] = useState<Float32Array | null>(null);
   const [previewJobId, setPreviewJobId] = useState<string | null>(null);
@@ -124,7 +140,7 @@ export default function EditPage() {
   const [error, setError] = useState<string | null>(null);
 
   const doc = hist.present;
-  const player = useEditPlayer(audioUrl, doc);
+  const player = useEditPlayer(source, doc);
   const currentTotal = doc ? totalDuration(doc) : 0;
 
   // "전체 길이" 칸은 편집할 때마다 지금 길이로 맞춘다
@@ -157,9 +173,9 @@ export default function EditPage() {
     setSelection(null);
   }, []);
 
-  const openEditor = useCallback((url: string, decoded: { peaks: Float32Array; duration: number }) => {
+  const openEditor = useCallback((decoded: Decoded) => {
     const fresh = initialDoc(decoded.duration);
-    setAudioUrl(url);
+    setSource(decoded.source);
     setPeaks(decoded.peaks);
     setHist({ past: [], present: fresh, future: [] });
     setTargetLength(decoded.duration);
@@ -172,8 +188,7 @@ export default function EditPage() {
     async (outputs: string[]) => {
       setPreviewJobId(null);
       try {
-        const { url } = await api.mediaUrl(outputs[0]);
-        openEditor(url, await decodePeaks(url));
+        openEditor(await decodeSource(await api.mediaUrl(outputs[0])));
       } catch {
         setError("이 파일은 편집 화면에서 열 수 없어요.");
         setPhase("choose");
@@ -190,13 +205,13 @@ export default function EditPage() {
       setResult(null);
       setPhase("loading");
       try {
-        const { url } = await api.mediaUrl(id);
-        setSourceExt(extensionOf(url));
+        const media = await api.mediaUrl(id);
+        setSourceExt(extensionOf(media.url));
         try {
-          openEditor(url, await decodePeaks(url));
+          openEditor(await decodeSource(media));
           return;
         } catch {
-          // 브라우저가 못 여는 형식(AMR·WMA 등) → 서버에서 MP3 미리듣기를 만든다
+          // 브라우저가 못 여는 형식(AMR·WMA 등) → 서버에서 FLAC 미리듣기를 만든다 (원본과 샘플 단위로 같은 시간축)
         }
         setPhase("converting");
         const job = await api.editPreview(id);
@@ -239,7 +254,7 @@ export default function EditPage() {
         else player.play();
       } else if ((e.key === "Delete" || e.key === "Backspace") && selection && doc) {
         e.preventDefault();
-        applyOp(deleteRange(doc, selection.start, selection.end), selection.start);
+        applyRangeOp("delete");
       } else if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -253,16 +268,22 @@ export default function EditPage() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  function applyOp(next: EditDoc, seekTo: number) {
+  function applyOp(next: EditDoc, seekTo: number, problem: string) {
     if (!doc) return;
     if (next === doc) {
-      setNotice("음원을 전부 지울 수는 없어요.");
+      setNotice(problem);
       return;
     }
     setNotice(null);
     commit(next);
     setSelection(null);
     player.seek(Math.min(seekTo, totalDuration(next)));
+  }
+
+  function applyRangeOp(op: RangeOp) {
+    if (!doc || !selection) return;
+    const { start, end } = selection;
+    applyOp(RANGE_OPS[op](doc, start, end), op === "keep" ? 0 : start, rangeProblem(doc, op, start, end));
   }
 
   function setField<K extends keyof EditDoc>(key: K, value: EditDoc[K]) {
@@ -307,7 +328,7 @@ export default function EditPage() {
     setPhase("choose");
     setMediaId(null);
     setTitle(null);
-    setAudioUrl(null);
+    setSource(null);
     setPeaks(null);
     setHist({ past: [], present: null, future: [] });
     setResult(null);
@@ -409,6 +430,9 @@ export default function EditPage() {
             onSelect={setSelection}
             onSeek={player.seek}
           />
+          {source && source.sampleRate < REDUCED_PREVIEW_RATE && (
+            <p className="text-xs text-white/50">긴 파일이라 미리듣기는 낮은 음질로 들려요. 저장하는 파일은 원본 품질이에요.</p>
+          )}
           <p className="text-xs text-white/40">
             드래그해서 구간 선택 · 클릭하면 그 위치로 이동 · Space 재생/정지 · Delete 선택 삭제 · Ctrl+Z 되돌리기
           </p>
@@ -442,21 +466,21 @@ export default function EditPage() {
               </button>
               <button
                 disabled={!selection}
-                onClick={() => selection && applyOp(keepRange(doc, selection.start, selection.end), 0)}
+                onClick={() => applyRangeOp("keep")}
                 className={btn}
               >
                 선택 구간만 남기기
               </button>
               <button
                 disabled={!selection}
-                onClick={() => selection && applyOp(deleteRange(doc, selection.start, selection.end), selection.start)}
+                onClick={() => applyRangeOp("delete")}
                 className={btn}
               >
                 선택 구간 삭제
               </button>
               <button
                 disabled={!selection}
-                onClick={() => selection && applyOp(silenceRange(doc, selection.start, selection.end), selection.start)}
+                onClick={() => applyRangeOp("silence")}
                 className={btn}
               >
                 선택 구간을 무음으로
@@ -470,7 +494,11 @@ export default function EditPage() {
                     setNotice("지금 길이보다 짧게 입력해 주세요.");
                     return;
                   }
-                  applyOp(trimToLength(doc, targetLength), Math.min(player.time, targetLength));
+                  applyOp(
+                    trimToLength(doc, targetLength),
+                    Math.min(player.time, targetLength),
+                    "이 길이로는 음원이 남지 않아요. 앞뒤 공백을 줄이거나 더 길게 입력해 주세요.",
+                  );
                 }}
                 className={btn}
               >
@@ -543,7 +571,7 @@ export default function EditPage() {
                 onChange={(e) => setField("normalize", e.target.checked)}
                 className="accent-emerald-300"
               />
-              음량 맞추기 <span className="text-xs text-white/40">(스트리밍 기준 −14 LUFS · 저장할 때 적용돼요)</span>
+              음량 맞추기 <span className="text-xs text-white/40">(스트리밍 기준 −14 LUFS)</span>
             </label>
             <p className="text-xs text-white/40">속도를 바꿔도 음정은 그대로예요.</p>
           </section>

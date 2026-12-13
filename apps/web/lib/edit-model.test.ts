@@ -7,7 +7,8 @@ import {
   initialDoc,
   keepRange,
   locate,
-  needsReposition,
+  needsRebuild,
+  rangeProblem,
   silenceRange,
   toRequest,
   totalDuration,
@@ -34,10 +35,49 @@ test("silence replaces the range with the same length of silence", () => {
   assert.equal(contentDuration(doc), 10);
 });
 
-test("selection over padding only touches content", () => {
+test("delete over leading padding removes that padding too", () => {
   const doc = deleteRange({ ...ten(), padStart: 2 }, 0, 3);
   assert.deepEqual(doc.segments, [src(1, 10)]);
-  assert.equal(doc.padStart, 2);
+  assert.equal(doc.padStart, 0);
+});
+
+test("delete inside trailing padding only shrinks the padding", () => {
+  const before = { ...ten(), padEnd: 3 }; // timeline 0-13, padding 10-13
+  const doc = deleteRange(before, 11, 12);
+  assert.equal(doc.segments, before.segments);
+  assert.equal(doc.padEnd, 2);
+});
+
+test("delete covering padding and all content is refused", () => {
+  const doc = { ...ten(), padStart: 1, padEnd: 1 };
+  assert.equal(deleteRange(doc, 0, 12), doc);
+});
+
+test("keep trims padding to the selected part", () => {
+  const doc = keepRange({ ...ten(), padStart: 2, padEnd: 2 }, 1, 5);
+  assert.equal(doc.padStart, 1);
+  assert.deepEqual(doc.segments, [src(0, 3)]);
+  assert.equal(doc.padEnd, 0);
+});
+
+test("keep over padding only is refused", () => {
+  const doc = { ...ten(), padStart: 2 };
+  assert.equal(keepRange(doc, 0, 1.5), doc);
+});
+
+test("silence over padding only changes nothing", () => {
+  const doc = { ...ten(), padStart: 2 };
+  assert.equal(silenceRange(doc, 0, 1.5), doc);
+});
+
+test("rangeProblem explains a refused operation", () => {
+  const padded = { ...ten(), padStart: 2 };
+  assert.equal(rangeProblem(padded, "silence", 0, 1.5), "선택한 곳은 이미 공백이에요.");
+  assert.equal(rangeProblem(padded, "keep", 0, 1.5), "선택한 곳에 음원이 없어요.");
+  assert.equal(rangeProblem(padded, "delete", 0, 12), "음원을 전부 지울 수는 없어요.");
+  assert.equal(rangeProblem(padded, "silence", 2, 12), "음원을 전부 무음으로 바꿀 수는 없어요.");
+  const quiet = silenceRange(ten(), 0, 5);
+  assert.equal(rangeProblem(quiet, "keep", 1, 4), "선택한 곳에 음원이 없어요.");
 });
 
 test("delete all is refused", () => {
@@ -95,15 +135,12 @@ test("toRequest maps to the API body", () => {
   });
 });
 
-test("volume, fade, speed and normalize changes do not move playback", () => {
+test("only cuts, padding and fades rebuild the preview", () => {
   const doc = ten();
-  for (const next of [{ ...doc, gainDb: -3 }, { ...doc, fadeIn: 2 }, { ...doc, fadeOut: 1 }, { ...doc, speed: 1.5 }, { ...doc, normalize: true }, { ...doc, padEnd: 4 }]) {
-    assert.equal(needsReposition(doc, next), false);
+  for (const next of [{ ...doc, gainDb: -3 }, { ...doc, speed: 1.5 }, { ...doc, normalize: true }]) {
+    assert.equal(needsRebuild(doc, next), false);
   }
-});
-
-test("cuts and leading padding move playback", () => {
-  const doc = ten();
-  assert.equal(needsReposition(doc, deleteRange(doc, 1, 2)), true);
-  assert.equal(needsReposition(doc, { ...doc, padStart: 1 }), true);
+  for (const next of [deleteRange(doc, 1, 2), { ...doc, padStart: 1 }, { ...doc, padEnd: 1 }, { ...doc, fadeIn: 2 }, { ...doc, fadeOut: 1 }]) {
+    assert.equal(needsRebuild(doc, next), true);
+  }
 });
