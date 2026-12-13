@@ -16,6 +16,8 @@ ETA_SEC = {
     "pitch": 15,
     "tempo": 15,
     "mix": 10,
+    "edit": 20,
+    "preview": 10,
 }
 
 QUEUE_NAME = {
@@ -26,6 +28,8 @@ QUEUE_NAME = {
     "pitch": "dsp",
     "tempo": "dsp",
     "mix": "dsp",
+    "edit": "dsp",
+    "preview": "dsp",
 }
 
 

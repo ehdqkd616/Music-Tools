@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from common.cache import cache_get, l2_key, pitch_key, tempo_key, transcribe_key
+from common.cache import cache_get, l2_key, pitch_key, preview_key, tempo_key, transcribe_key
 from common.celery_client import send_task
 from common.config import get_settings
 from common.db.models import Job, User
@@ -14,6 +14,8 @@ from ..errors import ApiError
 from ..job_utils import ETA_SEC, create_job, queue_position
 from ..schemas.jobs import JobCreatedResponse
 from ..schemas.process import (
+    EditPreviewRequest,
+    EditRequest,
     MixRequest,
     PitchRequest,
     SeparateRequest,
@@ -209,4 +211,52 @@ def process_mix(body: MixRequest, current_user: User = Depends(require_user)) ->
     send_task("tasks.mix_stems", args=[job.id], queue="dsp")
     return JobCreatedResponse(
         job_id=job.id, status="queued", queue_position=queue_position("mix"), eta_sec=ETA_SEC["mix"]
+    )
+
+
+# 원본 길이보다 이만큼까지는 넘어가도 허용 (브라우저 디코더와 ffprobe 길이 차이)
+EDIT_DURATION_SLACK_SEC = 0.5
+
+
+@router.post("/edit", response_model=JobCreatedResponse)
+def process_edit(body: EditRequest, current_user: User = Depends(require_user)) -> JobCreatedResponse:
+    db = SessionLocal()
+    try:
+        media = get_accessible_media(db, body.media_id, current_user)
+        duration = float(media.duration_sec or 0)
+        last_end = max(s.end for s in body.segments if s.type == "source")
+        if duration and last_end > duration + EDIT_DURATION_SLACK_SEC:
+            raise ApiError(
+                "VALIDATION_ERROR",
+                "편집 구간이 원본 길이를 넘었어요.",
+                {"duration_sec": duration, "segment_end": last_end},
+            )
+        job = create_job(db, "edit", body.media_id, body.to_spec(), user_id=current_user.id)
+    finally:
+        db.close()
+
+    send_task("tasks.edit_audio", args=[job.id], queue="dsp")
+    return JobCreatedResponse(
+        job_id=job.id, status="queued", queue_position=queue_position("edit"), eta_sec=ETA_SEC["edit"]
+    )
+
+
+@router.post("/edit-preview", response_model=JobCreatedResponse)
+def process_edit_preview(body: EditPreviewRequest, current_user: User = Depends(require_user)) -> JobCreatedResponse:
+    """브라우저가 직접 못 여는 형식을 편집 화면에서 쓸 수 있게 MP3 미리듣기를 만든다."""
+    db = SessionLocal()
+    try:
+        media = get_accessible_media(db, body.media_id, current_user)
+        cached = cache_get(preview_key(media.content_hash))
+        if cached and cached.get("media_id"):
+            job = _record_cache_hit(db, "preview", body, current_user, [cached["media_id"]])
+            if job:
+                return JobCreatedResponse(job_id=job.id, status="succeeded", cached=True)
+        job = create_job(db, "preview", body.media_id, body.model_dump(), user_id=current_user.id)
+    finally:
+        db.close()
+
+    send_task("tasks.edit_preview", args=[job.id], queue="dsp")
+    return JobCreatedResponse(
+        job_id=job.id, status="queued", queue_position=queue_position("preview"), eta_sec=ETA_SEC["preview"]
     )

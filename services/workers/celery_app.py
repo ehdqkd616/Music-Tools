@@ -32,6 +32,8 @@ app.conf.task_routes = {
     "tasks.pitch_shift_stems": {"queue": "dsp"},
     "tasks.time_stretch_stems": {"queue": "dsp"},
     "tasks.mix_stems": {"queue": "dsp"},
+    "tasks.edit_audio": {"queue": "dsp"},
+    "tasks.edit_preview": {"queue": "dsp"},
     "tasks.analyze_media": {"queue": "dsp"},
     "tasks.canary_healthcheck": {"queue": "dsp"},
     "tasks.purge_expired_media": {"queue": "dsp"},

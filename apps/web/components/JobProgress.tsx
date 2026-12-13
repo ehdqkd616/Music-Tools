@@ -20,6 +20,8 @@ const STAGE_LABEL: Record<string, string> = {
   time_stretching: "템포 조절 중",
   mixing: "믹스 중",
   encoding: "인코딩 중",
+  editing: "편집 적용 중",
+  converting: "미리듣기 준비 중",
 };
 
 export default function JobProgress({ jobId, onComplete, onError }: Props) {

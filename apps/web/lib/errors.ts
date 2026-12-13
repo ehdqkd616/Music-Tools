@@ -12,6 +12,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   DOWNLOAD_TEMPORARILY_DISABLED: "유튜브 다운로드 기능이 일시적으로 비활성화되었습니다.",
   EXTRACTION_FAILED: "추출에 실패했습니다. 다른 영상으로 시도하거나 잠시 후 다시 시도해주세요.",
   SEPARATION_FAILED: "코러스 분리에 실패했습니다. 잠시 후 다시 시도해주세요.",
+  EDIT_FAILED: "편집한 파일을 만들지 못했습니다. 잠시 후 다시 시도해주세요.",
   TRANSCRIPTION_FAILED: "채보에 실패했습니다. 잠시 후 다시 시도해주세요.",
   NO_NOTES_DETECTED: "악기 소리를 찾지 못했어요. 고른 악기로 연주한 음원인지 확인해주세요.",
   GPU_OOM: "처리 중 메모리 부족이 발생했습니다. 잠시 후 다시 시도해주세요.",

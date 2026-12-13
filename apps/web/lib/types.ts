@@ -150,3 +150,23 @@ export interface AdminJobItem {
   started_at: string | null;
   finished_at: string | null;
 }
+
+export type EditSegment =
+  | { type: "source"; start: number; end: number }
+  | { type: "silence"; duration: number };
+
+export type EditFormat = "original" | "mp3" | "wav" | "m4a" | "flac";
+
+// POST /api/v1/process/edit 본문 (services/common/edit_spec.py)
+export interface EditRequestBody {
+  media_id: string;
+  segments: EditSegment[];
+  pad_start: number;
+  pad_end: number;
+  fade_in: number;
+  fade_out: number;
+  gain_db: number;
+  normalize: boolean;
+  speed: number;
+  format: EditFormat;
+}

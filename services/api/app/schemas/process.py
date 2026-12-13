@@ -2,6 +2,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
+from common.edit_spec import EditRequest  # noqa: F401 — API와 워커가 같은 정의를 쓴다
+
 
 class SeparateRequest(BaseModel):
     media_id: str
@@ -36,6 +38,10 @@ class MixRequest(BaseModel):
     gains: list[Annotated[float, Field(ge=0, le=2)]] | None = None
     output_format: str = "mp3-320"
     semitones: float | None = None  # 표시용 — 실제 믹스에 반영되진 않고 다운로드 파일명에만 쓰임
+
+
+class EditPreviewRequest(BaseModel):
+    media_id: str
 
 
 class AnalyzeResponse(BaseModel):

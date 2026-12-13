@@ -6,6 +6,7 @@ import type {
   AdminJobItem,
   AnalyzeResponse,
   ApiErrorBody,
+  EditRequestBody,
   JobCreatedResponse,
   JobStatusResponse,
   LibraryItem,
@@ -88,6 +89,15 @@ export const api = {
     request<JobCreatedResponse>("/api/v1/process/transcribe", {
       method: "POST",
       body: JSON.stringify({ media_id, instrument }),
+    }),
+
+  editAudio: (body: EditRequestBody) =>
+    request<JobCreatedResponse>("/api/v1/process/edit", { method: "POST", body: JSON.stringify(body) }),
+
+  editPreview: (media_id: string) =>
+    request<JobCreatedResponse>("/api/v1/process/edit-preview", {
+      method: "POST",
+      body: JSON.stringify({ media_id }),
     }),
 
   pitch: (media_id: string, semitones: number, stem_type: string = "other", preview: boolean = false) =>

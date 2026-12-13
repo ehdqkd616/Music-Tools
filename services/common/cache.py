@@ -46,6 +46,11 @@ def pitch_key(content_hash_: str, semitones: float, stem_type: str, preview: boo
     return f"pitch:{content_hash_}:{semitones}:{stem_type}:{tier}"
 
 
+def preview_key(content_hash_: str) -> str:
+    """편집 화면용 브라우저 재생 MP3"""
+    return f"preview:{content_hash_}"
+
+
 def transcribe_key(content_hash_: str, pipeline_version: str) -> str:
     return f"transcribe:{content_hash_}:{pipeline_version}"
 

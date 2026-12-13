@@ -14,6 +14,8 @@ const TYPE_LABEL: Record<string, string> = {
   pitch: "키 변경",
   tempo: "템포 변경",
   mix: "믹스/내보내기",
+  edit: "음원 편집",
+  preview: "편집 미리듣기",
 };
 
 const STATUS_LABEL: Record<AdminJobItem["status"], { text: string; className: string }> = {
@@ -43,6 +45,8 @@ function describeParams(job: AdminJobItem): string | null {
       return typeof p.instrument === "string" ? p.instrument : "piano";
     case "mix":
       return typeof p.output_format === "string" ? p.output_format : null;
+    case "edit":
+      return typeof p.format === "string" ? p.format : null;
     default:
       return null;
   }
