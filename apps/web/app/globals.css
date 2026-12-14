@@ -2,7 +2,17 @@
 @tailwind components;
 @tailwind utilities;
 
+/* 어두운 사이트 — 드롭다운 목록·스크롤바 같은 브라우저 기본 UI도 어둡게 그려 글씨가 묻히지 않게 */
+:root {
+  color-scheme: dark;
+}
+
 body {
   background: #0f1115;
+  color: #e5e7eb;
+}
+
+select option {
+  background-color: #1a1d23;
   color: #e5e7eb;
 }
